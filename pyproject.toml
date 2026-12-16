@@ -1,6 +1,6 @@
 [project]
 name = "vedirect_dump"
-version = "2026.02.1"
+version = "2026.12.1"
 description = "Victron VE.Direct information dump"
 authors = [
     {name = "Artur Sterz", email = "sterz@trackit.systems"},

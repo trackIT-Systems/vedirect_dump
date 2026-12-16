@@ -6,6 +6,33 @@ from vedirect_m8.vedirect import Vedirect
 
 logger = logging.getLogger(__name__)
 
+
+class CheckedVedirect(Vedirect):
+    """Vedirect that drops a block whose checksum does not match.
+
+    vedirect_m8 (1.3.4) checks the checksum, but on a mismatch it only resets the sum and keeps
+    the block's fields: they end up in the next valid block, so a corrupted value ("V\\t1288"
+    for 12880 mV, read as 1.288 V) or key ("\\x00LOAD") is returned as if the device had sent
+    it. The same happens with the partial block read when a query starts in the middle of one.
+    And the block after a HEX frame never matched its checksum, because the "\\r" that ends
+    the frame was not counted.
+    """
+
+    def input_read(self, byte):
+        in_checksum = self.state == self.IN_CHECKSUM
+        in_hex = self.state == self.HEX
+        packet = super().input_read(byte)
+        if in_hex and self.state == self.WAIT_HEADER:
+            # The "\r" that ends a HEX frame starts the next block: count it, or that block's
+            # checksum never matches
+            self.bytes_sum = ord(byte)
+        if packet is None and (in_checksum or self.state == self.HEX):
+            if in_checksum and self.dict:
+                logger.debug("Dropping a block with a bad checksum: %s", self.dict)
+            self.dict = {}
+        return packet
+
+
 cs_mapping: dict[str, str] = {
     "0": "Off",
     "2": "Fault",
@@ -122,7 +149,7 @@ def query_device(serial_port: str = "/dev/ttyUSBvd0", retries=3) -> dict[str, in
     # vedirect_m8 only accepts ttyUSB0, ttyACM0, etc. Resolve symlinks (e.g. /dev/ttyUSBvd0
     # from udev) so the library gets the real device path.
     port = str(Path(serial_port).resolve())
-    ve = Vedirect(serial_conf={"serial_port": port}, max_packet_blocks=None)
+    ve = CheckedVedirect(serial_conf={"serial_port": port}, max_packet_blocks=None)
 
     retry = 0
     while retry < retries:
